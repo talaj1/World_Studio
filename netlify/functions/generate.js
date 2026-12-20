@@ -21,7 +21,23 @@ const reply = (statusCode, obj) => ({
   body: JSON.stringify(obj)
 });
 
+const URL_ = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
 exports.handler = async (event) => {
+  // Test mode: open /api/generate?test=1 in a browser to check the setup. Safe to remove later.
+  if (event.httpMethod === 'GET' && event.queryStringParameters && event.queryStringParameters.test) {
+    const out = { keySet: !!process.env.GEMINI_API_KEY, model: MODEL };
+    try {
+      const r = await fetch(URL_, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || '', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: MODEL, input: 'Reply with the word OK', store: false })
+      });
+      out.geminiStatus = r.status;
+      out.snippet = (await r.text()).slice(0, 400);
+    } catch (e) { out.fetchError = String((e && e.message) || e); }
+    return reply(200, out);
+  }
   if (event.httpMethod !== 'POST') return reply(405, { error: 'POST only' });
   let b = {};
   try { b = JSON.parse(event.body || '{}'); } catch (e) { return reply(400, { error: 'Bad request' }); }
@@ -39,7 +55,7 @@ exports.handler = async (event) => {
     `Reply with ONLY JSON, no other text: {"title": string, "slides": [{"title": string, "bullets": [string]}]}`;
 
   try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    const r = await fetch(URL_, {
       method: 'POST',
       headers: {
         'x-goog-api-key': process.env.GEMINI_API_KEY,
@@ -48,13 +64,14 @@ exports.handler = async (event) => {
       body: JSON.stringify({ model: MODEL, input: prompt, store: false })
     });
     if (r.status === 429) return reply(429, { error: 'Busy, try again soon' });
-    if (!r.ok) return reply(502, { error: 'AI error' });
+    if (!r.ok) { console.error('Gemini error', r.status, (await r.text()).slice(0, 300)); return reply(502, { error: 'AI error' }); }
     const data = await r.json();
     const text = extractText(data).replace(/```json|```/g, '').trim();
     const a = text.indexOf('{'), z = text.lastIndexOf('}');
     if (a < 0 || z < a) return reply(502, { error: 'Bad AI reply' });
     return reply(200, JSON.parse(text.slice(a, z + 1)));
   } catch (e) {
+    console.error('Function failed', e);
     return reply(500, { error: 'Failed' });
   }
 };
