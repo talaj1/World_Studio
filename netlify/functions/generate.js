@@ -1,0 +1,60 @@
+// Netlify Function: turns a topic into slide JSON using Google's Gemini API (free tier).
+// Your key lives ONLY here, as the GEMINI_API_KEY environment variable in Netlify.
+const MODEL = 'gemini-3.8-flash'; // a model listed as free on Google's pricing page
+
+function extractText(data) {
+  if (typeof data.output_text === 'string') return data.output_text;
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const c = steps[i] && steps[i].content;
+    if (Array.isArray(c)) {
+      const t = c.map(p => (p && p.text) || '').join('');
+      if (t) return t;
+    }
+  }
+  return '';
+}
+
+const reply = (statusCode, obj) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(obj)
+});
+
+exports.handler = async (event) => {
+  if (event.httpMethod !== 'POST') return reply(405, { error: 'POST only' });
+  let b = {};
+  try { b = JSON.parse(event.body || '{}'); } catch (e) { return reply(400, { error: 'Bad request' }); }
+  const topic = String(b.topic || '').trim().slice(0, 200);
+  const notes = String(b.notes || '').trim().slice(0, 500);
+  const who = b.who === 'Student' ? 'student' : 'teacher';
+  const n = [5, 8, 10].includes(Number(b.n)) ? Number(b.n) : 8;
+  if (!topic) return reply(400, { error: 'Topic required' });
+
+  const prompt =
+    `Draft a PowerPoint for a ${who}. Topic: ${topic}. Number of slides: exactly ${n} ` +
+    `(slide 1 is a title slide whose single bullet is a subtitle). ` +
+    (notes ? `Extra notes: ${notes}. ` : '') +
+    `Use clear, short bullets (max 4 per slide, under 14 words each). ` +
+    `Reply with ONLY JSON, no other text: {"title": string, "slides": [{"title": string, "bullets": [string]}]}`;
+
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': process.env.GEMINI_API_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ model: MODEL, input: prompt, store: false })
+    });
+    if (r.status === 429) return reply(429, { error: 'Busy, try again soon' });
+    if (!r.ok) return reply(502, { error: 'AI error' });
+    const data = await r.json();
+    const text = extractText(data).replace(/```json|```/g, '').trim();
+    const a = text.indexOf('{'), z = text.lastIndexOf('}');
+    if (a < 0 || z < a) return reply(502, { error: 'Bad AI reply' });
+    return reply(200, JSON.parse(text.slice(a, z + 1)));
+  } catch (e) {
+    return reply(500, { error: 'Failed' });
+  }
+};
