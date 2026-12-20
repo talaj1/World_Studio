@@ -1,7 +1,7 @@
 // Netlify Function: turns a topic into slide JSON using Google's Gemini API (free tier).
 // Your key lives ONLY here, as the GEMINI_API_KEY environment variable in Netlify.
 // Free-tier models, tried in order if one is busy (503) or unavailable.
-const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash']; // fastest first
 
 function extractText(data) {
   if (typeof data.output_text === 'string') return data.output_text;
@@ -50,14 +50,14 @@ exports.handler = async (event) => {
   const topic = String(b.topic || '').trim().slice(0, 200);
   const notes = String(b.notes || '').trim().slice(0, 500);
   const who = b.who === 'Student' ? 'student' : 'teacher';
-  const n = [5, 8, 10].includes(Number(b.n)) ? Number(b.n) : 8;
+  const n = [4, 5, 6, 8, 10].includes(Number(b.n)) ? Number(b.n) : 5;
   if (!topic) return reply(400, { error: 'Topic required' });
 
   const prompt =
     `Draft a PowerPoint for a ${who}. Topic: ${topic}. Number of slides: exactly ${n} ` +
     `(slide 1 is a title slide whose single bullet is a subtitle). ` +
     (notes ? `Extra notes: ${notes}. ` : '') +
-    `Use clear, short bullets (max 4 per slide, under 14 words each). ` +
+    `Keep it very short: max 3 bullets per slide, each under 8 words, no explanations. ` +
     `Reply with ONLY JSON, no other text: {"title": string, "slides": [{"title": string, "bullets": [string]}]}`;
 
   try {

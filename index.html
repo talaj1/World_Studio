@@ -118,7 +118,7 @@ footer{text-align:center;color:var(--muted);font-size:15px;padding:24px 0 36px}
       <div class="aiform">
         <label class="full">Topic<input id="ai-topic" maxlength="200" placeholder="e.g. The water cycle for grade 5"></label>
         <label>I am a<select id="ai-who"><option>Teacher</option><option>Student</option></select></label>
-        <label>Slides<select id="ai-n"><option>5</option><option selected>8</option><option>10</option></select></label>
+        <label>Slides<select id="ai-n"><option>4</option><option selected>5</option><option>6</option></select></label>
         <label class="full">Extra notes (optional)<textarea id="ai-notes" rows="2" maxlength="500" placeholder="Key points, tone, language…"></textarea></label>
         <button class="btn" id="ai-go" type="button">Create with AI</button>
       </div>
@@ -179,13 +179,13 @@ footer{text-align:center;color:var(--muted);font-size:15px;padding:24px 0 36px}
     go.disabled=true;dl.hidden=true;out.textContent='';say('Creating your slides…');
     try{
       var resp=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:topic,who:who,n:n,notes:notes})});
-      if(!resp.ok)throw new Error('bad');
+      if(!resp.ok)throw new Error('code '+resp.status);
       var r=await resp.json();
       if(!r||!Array.isArray(r.slides)||!r.slides.length)throw new Error('bad');
       slides=r.slides.slice(0,12).map(function(s){return{title:String(s.title||''),bullets:(Array.isArray(s.bullets)?s.bullets:[]).slice(0,6).map(String)}});
       title=String(r.title||topic).replace(/[^\w\- ]+/g,'').trim().slice(0,50)||'presentation';
       render();dl.hidden=false;say('Here’s your draft. Download it as PowerPoint, or contact us to have our designers polish it.');
-    }catch(e){say('Sorry, the AI couldn’t make slides this time. Please try again, or contact our team.')}
+    }catch(e){say('Sorry, the AI couldn’t make slides this time. Please try again, or contact our team.'+(e&&e.message?' ('+e.message+')':''))}
     finally{go.disabled=false}
   });
   dl.addEventListener('click',async function(){
