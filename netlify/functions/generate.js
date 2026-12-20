@@ -1,6 +1,7 @@
 // Netlify Function: turns a topic into slide JSON using Google's Gemini API (free tier).
 // Your key lives ONLY here, as the GEMINI_API_KEY environment variable in Netlify.
-const MODEL = 'gemini-3.8-flash'; // a model listed as free on Google's pricing page
+// Free-tier models, tried in order if one is busy (503) or unavailable.
+const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 function extractText(data) {
   if (typeof data.output_text === 'string') return data.output_text;
@@ -23,19 +24,24 @@ const reply = (statusCode, obj) => ({
 
 const URL_ = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 
+function call(model, input) {
+  return fetch(URL_, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || '', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, input, store: false })
+  });
+}
+
 exports.handler = async (event) => {
   // Test mode: open /api/generate?test=1 in a browser to check the setup. Safe to remove later.
   if (event.httpMethod === 'GET' && event.queryStringParameters && event.queryStringParameters.test) {
-    const out = { keySet: !!process.env.GEMINI_API_KEY, model: MODEL };
-    try {
-      const r = await fetch(URL_, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || '', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: MODEL, input: 'Reply with the word OK', store: false })
-      });
-      out.geminiStatus = r.status;
-      out.snippet = (await r.text()).slice(0, 400);
-    } catch (e) { out.fetchError = String((e && e.message) || e); }
+    const out = { keySet: !!process.env.GEMINI_API_KEY, models: {} };
+    await Promise.all(MODELS.map(async (m) => {
+      try {
+        const r = await call(m, 'Reply with the word OK');
+        out.models[m] = r.status + (r.ok ? ' OK' : ' ' + (await r.text()).slice(0, 120));
+      } catch (e) { out.models[m] = 'fetch error: ' + String((e && e.message) || e); }
+    }));
     return reply(200, out);
   }
   if (event.httpMethod !== 'POST') return reply(405, { error: 'POST only' });
@@ -55,16 +61,15 @@ exports.handler = async (event) => {
     `Reply with ONLY JSON, no other text: {"title": string, "slides": [{"title": string, "bullets": [string]}]}`;
 
   try {
-    const r = await fetch(URL_, {
-      method: 'POST',
-      headers: {
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ model: MODEL, input: prompt, store: false })
-    });
+    let r = null;
+    for (const m of MODELS) {
+      r = await call(m, prompt);
+      if (r.ok) break;
+      console.error('Gemini', m, r.status, (await r.text()).slice(0, 200));
+      if (![429, 500, 503, 404].includes(r.status)) break; // try the next model only for busy/unavailable
+    }
     if (r.status === 429) return reply(429, { error: 'Busy, try again soon' });
-    if (!r.ok) { console.error('Gemini error', r.status, (await r.text()).slice(0, 300)); return reply(502, { error: 'AI error' }); }
+    if (!r.ok) return reply(502, { error: 'AI error' });
     const data = await r.json();
     const text = extractText(data).replace(/```json|```/g, '').trim();
     const a = text.indexOf('{'), z = text.lastIndexOf('}');
